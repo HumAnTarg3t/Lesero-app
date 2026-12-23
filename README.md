@@ -60,6 +60,6 @@ Instagram endrer nettsiden sin av og til, og da kan noe slutte å virke. Gå til
 
 ---
 
-Her ligger bare selve appen. Hva som er nytt i hver versjon, står i [endringer](CHANGELOG.md).
+Her ligger bare selve appen. Hva som er nytt i hver versjon, står på [siden med versjoner](https://github.com/HumAnTarg3t/Lesero-app/releases).
 
 Instagram er et varemerke som tilhører Meta.

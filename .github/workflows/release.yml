@@ -1,31 +1,68 @@
-# Makes the tag and the GitHub Release for the newest version in CHANGELOG.md, when that file changes on main.
-# The APK is built and signed on the owner's PC and attached afterwards, so no signing key is stored on GitHub.
-# Only the owner can start it: it runs on nothing but changes to main, which take write access.
-name: Release
+# Tests, builds and signs the newest version in the CHANGELOG.md of the code project, and publishes it here.
+# It only starts with the Run workflow button, and only for the owner. It uses no ready-made steps from others.
+# The three secrets are made by the owner's lag-nokkel.sh: CODE_KEY can only read the code.
+name: Legg ut ny versjon
 
 on:
-  push:
-    branches: ['main']
-    paths: ['CHANGELOG.md']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Legg ut versjonen (ta bort haken for bare å prøve bygget)
+        type: boolean
+        default: true
 
 permissions:
   contents: write
 
+concurrency: release
+
 jobs:
   release:
     if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_REPO: ${{ github.repository }}
     steps:
-      - name: Make the tag and the release
+      - name: Hent koden
+        env:
+          CODE_KEY: ${{ secrets.CODE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          (umask 077; printf '%s\n' "$CODE_KEY" > code_key)
+          gh api meta -q '.ssh_keys[] | "github.com " + .' > known_hosts
+          GIT_SSH_COMMAND="ssh -i $PWD/code_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$PWD/known_hosts" \
+            git clone -q --depth 1 "git@github.com:$GITHUB_REPOSITORY_OWNER/Lesero.git" "$GITHUB_WORKSPACE/code"
+          rm code_key
+
+      - name: Finn versjonen
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
-          gh api -H 'Accept: application/vnd.github.raw' "repos/$GH_REPO/contents/CHANGELOG.md?ref=$GITHUB_SHA" > changes.md
-          version=$(sed -nE 's/^## ([0-9]+\.[0-9]+\.[0-9]+) \([0-9]+\)$/\1/p' changes.md | head -1)
+          version=$(sed -nE 's/^## ([0-9]+\.[0-9]+\.[0-9]+) \([0-9]+\)$/\1/p' code/CHANGELOG.md | head -1)
           test -n "$version"
-          if gh release view "v$version" > /dev/null 2>&1; then echo "$version er allerede ute"; exit 0; fi
-          awk '/^## /{n++; next} n==1' changes.md > notes.md
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if [ "$PUBLISH" = true ] && gh release view "v$version" > /dev/null 2>&1; then
+            echo "::error::Lesero $version er allerede ute. Skriv en ny versjon øverst i CHANGELOG.md i Lesero først."; exit 1
+          fi
+          awk '/^## /{n++; next} n==1' code/CHANGELOG.md > notes.md
           printf '\nLast ned `Lesero.apk` og installer den over den gamle versjonen.\n' >> notes.md
-          gh release create "v$version" --target "$GITHUB_SHA" --title "Lesero $version" --notes-file notes.md
+
+      - name: Test, bygg og signer
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          SIGNING_FILE: ${{ runner.temp }}/lesero.jks
+        run: |
+          (umask 077; printf %s "$SIGNING_KEY" | base64 -d > "$SIGNING_FILE")
+          unset SIGNING_KEY
+          code/bygg.sh
+          rm "$SIGNING_FILE"
+
+      - name: Legg ut
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v$VERSION" code/Lesero.apk --target "$GITHUB_SHA" --title "Lesero $VERSION" --notes-file notes.md
