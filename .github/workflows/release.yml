@@ -1,5 +1,6 @@
 # Tests, builds and signs the newest version in the CHANGELOG.md of the code project, and publishes it here.
-# It only starts with the Run workflow button, and only for the owner. It uses no ready-made steps from others.
+# It starts with the Run workflow button, or from the code project when a new version there has passed its checks.
+# Only the owner can start it. It uses no ready-made steps from others.
 # The three secrets are made by the owner's lag-nokkel.sh: CODE_KEY can only read the code.
 name: Legg ut ny versjon
 
@@ -47,7 +48,7 @@ jobs:
           if [ "$PUBLISH" = true ] && gh release view "v$version" > /dev/null 2>&1; then
             echo "::error::Lesero $version er allerede ute. Skriv en ny versjon øverst i CHANGELOG.md i Lesero først."; exit 1
           fi
-          awk '/^## /{n++; next} n==1' code/CHANGELOG.md > notes.md
+          awk -v version="$version" '/^## /{on = $2 == version; next} on' code/CHANGELOG.md > notes.md
           printf '\nLast ned `Lesero.apk` og installer den over den gamle versjonen.\n' >> notes.md
 
       - name: Test, bygg og signer
